@@ -1,0 +1,53 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Clone tinyasr
+        run: git clone --depth 1 https://github.com/dkaraush/tinyasr.git native_tinyasr
+
+      - name: Download models
+        run: |
+          mkdir -p app/src/main/assets
+          curl -L https://huggingface.co | gunzip > app/src/main/assets/model.tzf
+          curl -L https://huggingface.co | gunzip > app/src/main/assets/silero_vad.onnx
+
+      - name: Setup Rust & Android NDK
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install cargo-ndk and build Rust library
+        run: |
+          cargo install cargo-ndk
+          cd native_tinyasr
+          cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release --features c-api
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: tinyasr-app
+          path: app/build/outputs/apk/debug/app-debug.apk
